@@ -38,6 +38,22 @@ func createParent(t *testing.T, handler http.Handler, email string) User {
 	return user
 }
 
+// latestAuthToken returns the most recent one-time login token stored for
+// email. The token is only sent by email, so tests read it from the DB.
+func latestAuthToken(t *testing.T, email string) string {
+	t.Helper()
+	var token string
+	err := db.QueryRow(
+		`SELECT at.token FROM auth_tokens at
+		 JOIN users u ON u.uuid = at.user_uuid
+		 WHERE u.email = ? ORDER BY at.rowid DESC LIMIT 1`, email,
+	).Scan(&token)
+	if err != nil {
+		t.Fatalf("failed to get auth token from DB: %v", err)
+	}
+	return token
+}
+
 // loginParent generates a token and logs in a parent, returning the JWT string.
 func loginParent(t *testing.T, handler http.Handler, email string) string {
 	t.Helper()
@@ -50,11 +66,9 @@ func loginParent(t *testing.T, handler http.Handler, email string) string {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("auth/token: expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var tokenResp map[string]string
-	json.Unmarshal(rec.Body.Bytes(), &tokenResp)
 
-	// Login
-	loginBody := `{"email":"` + email + `","token":"` + tokenResp["token"] + `"}`
+	// Login (the token is only emailed, so read it from the DB)
+	loginBody := `{"email":"` + email + `","token":"` + latestAuthToken(t, email) + `"}`
 	req = httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(loginBody))
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -171,11 +185,14 @@ func TestAuthToken_Success(t *testing.T) {
 
 	var resp map[string]string
 	json.Unmarshal(rec.Body.Bytes(), &resp)
-	if len(resp["token"]) != 8 {
-		t.Errorf("expected 8-char token, got %q", resp["token"])
+	if _, ok := resp["token"]; ok {
+		t.Errorf("token must only be sent by email, got it in the response: %q", resp["token"])
 	}
 	if resp["expiresAt"] == "" {
 		t.Error("expected expiresAt")
+	}
+	if token := latestAuthToken(t, "auth@test.com"); len(token) != 8 {
+		t.Errorf("expected 8-char token stored, got %q", token)
 	}
 }
 
@@ -231,11 +248,9 @@ func TestAuthLogin_TokenOneTimeUse(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/auth/token", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	var tokenResp map[string]string
-	json.Unmarshal(rec.Body.Bytes(), &tokenResp)
 
 	// First login should succeed
-	loginBody := `{"email":"onetime@test.com","token":"` + tokenResp["token"] + `"}`
+	loginBody := `{"email":"onetime@test.com","token":"` + latestAuthToken(t, "onetime@test.com") + `"}`
 	req = httptest.NewRequest(http.MethodPost, "/auth/login", strings.NewReader(loginBody))
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)

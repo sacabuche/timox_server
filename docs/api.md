@@ -32,8 +32,9 @@ Request a one-time login token sent to the parent's email.
 ```
 **Response 200:**
 ```json
-{ "token": "ABCDEFGH", "expiresAt": "2024-01-15T10:40:00Z" }
+{ "expiresAt": "2024-01-15T10:40:00Z" }
 ```
+The token itself is only sent by email, never in the response.
 Tokens are 8 uppercase letters, expire in 10 minutes, one-time use.  
 **Errors:** 400, 404 (user not found)
 

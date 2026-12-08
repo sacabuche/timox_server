@@ -243,8 +243,9 @@ func handleAuthToken(w http.ResponseWriter, r *http.Request) {
 	sendLoginToken(user.Email, token)
 
 	w.Header().Set("Content-Type", "application/json")
+	// The token is only delivered by email: returning it here would let anyone
+	// who knows the address log in without access to the mailbox.
 	json.NewEncoder(w).Encode(map[string]string{
-		"token":     token,
 		"expiresAt": expiresAt.Format(time.RFC3339),
 	})
 }
